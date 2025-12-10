@@ -28,11 +28,8 @@ def part1(input = INPUT.dup)
   end.then { |points| area(points) }
 end
 
-def inside_polygon?(point, polygon)
+def inside_polygon?(point, edges)
   x, y = point
-  
-  # Helper to get edges including wraparound
-  edges = polygon.each_with_index.map { |pt, i| [pt, polygon[(i + 1) % polygon.size]] }
   
   # Check if point is on any edge (early return if on boundary)
   on_edge = edges.any? do |(x1, y1), (x2, y2)|
@@ -53,14 +50,14 @@ def inside_polygon?(point, polygon)
   end.odd?
 end
 
-def rectangle_fully_inside?(min_x, max_x, min_y, max_y, polygon)
+def rectangle_fully_inside?(min_x, max_x, min_y, max_y, edges)
   # Check all 4 corners first (fast rejection)
   corners = [
     [min_x, min_y], [min_x, max_y],
     [max_x, min_y], [max_x, max_y]
   ]
   
-  return false unless corners.all? { |pt| inside_polygon?(pt, polygon) }
+  return false unless corners.all? { |pt| inside_polygon?(pt, edges) }
   
   # Sample points on the perimeter (much faster than checking all interior)
   # If all perimeter points are inside, assume interior is too (convex assumption)
@@ -68,19 +65,25 @@ def rectangle_fully_inside?(min_x, max_x, min_y, max_y, polygon)
   # Sample top and bottom edges
   step_x = [(max_x - min_x) / 50, 1].max
   return false unless (min_x..max_x).step(step_x).all? do |x|
-    inside_polygon?([x, min_y], polygon) && inside_polygon?([x, max_y], polygon)
+    inside_polygon?([x, min_y], edges) && inside_polygon?([x, max_y], edges)
   end
   
   # Sample left and right edges
   step_y = [(max_y - min_y) / 50, 1].max
   (min_y..max_y).step(step_y).all? do |y|
-    inside_polygon?([min_x, y], polygon) && inside_polygon?([max_x, y], polygon)
+    inside_polygon?([min_x, y], edges) && inside_polygon?([max_x, y], edges)
   end
 end
 
 def part2(input = INPUT.dup)
   polygon = input
   red_set = input.to_set
+  
+  # Pre-compute edges once
+  edges = polygon.each_with_index.map { |pt, i| [pt, polygon[(i + 1) % polygon.size]] }
+  
+  # Memoize inside_polygon? results
+  inside_cache = Hash.new { |h, k| h[k] = inside_polygon?(k, edges) }
   
   input.combination(2).reduce(0) do |max_area, ((x1, y1), (x2, y2))|
     min_x, max_x = [x1, x2].minmax
@@ -93,8 +96,24 @@ def part2(input = INPUT.dup)
     # Both corners must be red tiles
     next max_area unless red_set.include?([x1, y1]) && red_set.include?([x2, y2])
     
-    # Check if rectangle is fully inside the polygon (all points are red or green)
-    rectangle_fully_inside?(min_x, max_x, min_y, max_y, polygon) ? area : max_area
+    # Check all 4 corners first
+    corners = [
+      [min_x, min_y], [min_x, max_y],
+      [max_x, min_y], [max_x, max_y]
+    ]
+    next max_area unless corners.all?(&inside_cache)
+    
+    # Sample top and bottom edges
+    step_x = [(max_x - min_x) / 50, 1].max
+    next max_area unless (min_x..max_x).step(step_x).all? do |x|
+      inside_cache[[x, min_y]] && inside_cache[[x, max_y]]
+    end
+    
+    # Sample left and right edges
+    step_y = [(max_y - min_y) / 50, 1].max
+    (min_y..max_y).step(step_y).all? do |y|
+      inside_cache[[min_x, y]] && inside_cache[[max_x, y]]
+    end ? area : max_area
   end
 end
 
